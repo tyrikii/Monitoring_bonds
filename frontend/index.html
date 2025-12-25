@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Мониторинг Облигаций</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background:#f4f4f9; color:#333; max-width:900px; margin:0 auto; padding:20px; }
+        h1,h2 { color:#2c3e50; }
+        .card { background:#fff; padding:20px; margin-bottom:20px; border-radius:8px; box-shadow:0 2px 4px rgba(0,0,0,0.1); }
+        input { padding:10px; margin:5px 0; width:100%; box-sizing:border-box; border:1px solid #ddd; border-radius:4px; }
+        button { background:#3498db; color:#fff; border:none; padding:10px 20px; cursor:pointer; border-radius:4px; font-size:15px; }
+        button:hover { background:#2980b9; }
+        button.buy-btn { background:#27ae60; }
+        button.buy-btn:hover { background:#1e874b; }
+        button.edit-btn { background:#f39c12; padding:5px 10px; font-size:12px; width:auto; }
+        button.del-btn { background:#e74c3c; padding:5px 10px; font-size:12px; width:auto; margin-left:5px; }
+        .hidden { display:none; }
+        table { width:100%; border-collapse:collapse; margin-top:10px; }
+        th,td { padding:8px; border-bottom:1px solid #eee; text-align:left; }
+        th { background:#f8f9fa; }
+        .error { color:red; margin-top:8px; }
+        .success { color:green; margin-top:8px; }
+        #userInfo { float:left; font-weight:bold; }
+        .topbar { overflow:hidden; margin-bottom:20px; }
+        .right { float:right; }
+    </style>
+</head>
+<body>
+    <h1>Система анализа облигаций</h1>
+
+    <!-- 1. АВТОРИЗАЦИЯ -->
+    <div id="authSection" class="card">
+        <h2>Вход / Регистрация</h2>
+        <input type="email" id="email" placeholder="Email" value="test@example.com">
+        <input type="password" id="password" placeholder="Пароль" value="secretpassword">
+        <button onclick="login()">Войти / Регистрация</button>
+        <div id="authMsg"></div>
+    </div>
+
+    <!-- 2. ОСНОВНОЙ ИНТЕРФЕЙС -->
+    <div id="mainApp" class="hidden">
+        <div class="topbar">
+            <span id="userInfo"></span>
+            <div class="right">
+                <button onclick="logout()" style="background:#e74c3c;">Выйти</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>💼 Мой портфель</h2>
+            <button onclick="loadPortfolio()">Обновить портфель</button>
+            <div id="portfolioList"><p>Загрузка...</p></div>
+        </div>
+
+        <div class="card">
+            <h2>📈 Рынок облигаций</h2>
+            <button onclick="loadMarket()">Обновить котировки</button>
+            <table id="marketTable">
+                <thead>
+                    <tr>
+                        <th>Тикер</th>
+                        <th>Название</th>
+                        <th>Цена (%)</th>
+                        <th>YTM (%)</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = "http://127.0.0.1:8000";
+        let token = localStorage.getItem("access_token");
+
+        if (token) {
+            showApp();
+        }
+
+        async function login() {
+            const email = document.getElementById("email").value.trim();
+            const password = document.getElementById("password").value;
+            const msgDiv = document.getElementById("authMsg");
+            msgDiv.textContent = "";
+            msgDiv.className = "";
+
+            const formData = new URLSearchParams();
+            formData.append("username", email);
+            formData.append("password", password);
+
+            try {
+                let response = await fetch(`${API_URL}/auth/login`, {
+                    method: "POST",
+                    headers: {"Content-Type": "application/x-www-form-urlencoded"},
+                    body: formData
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    token = data.access_token;
+                    localStorage.setItem("access_token", token);
+                    showApp();
+                } else if (response.status === 401) {
+                    if (confirm("Пользователь не найден. Зарегистрировать?")) {
+                        const regOk = await register(email, password);
+                        if (regOk) alert("Регистрация успешна. Нажмите Войти снова.");
+                    } else {
+                        msgDiv.textContent = "Ошибка входа.";
+                        msgDiv.className = "error";
+                    }
+                } else {
+                    msgDiv.textContent = "Ошибка: " + response.status;
+                }
+            } catch (e) {
+                console.error(e);
+                msgDiv.textContent = "Нет соединения.";
+            }
+        }
+
+        async function register(email, password) {
+            try {
+                const response = await fetch(`${API_URL}/auth/register`, {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({ email: email, password: password })
+                });
+                return response.ok;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function showApp() {
+            document.getElementById("authSection").classList.add("hidden");
+            document.getElementById("mainApp").classList.remove("hidden");
+            document.getElementById("userInfo").textContent = "Вы авторизованы";
+            loadMarket();
+            loadPortfolio();
+        }
+
+        function logout() {
+            localStorage.removeItem("access_token");
+            token = null;
+            location.reload();
+        }
+
+        async function loadMarket() {
+            const res = await fetch(`${API_URL}/market/bonds`);
+            const bonds = await res.json();
+            const tbody = document.querySelector("#marketTable tbody");
+            tbody.innerHTML = "";
+
+            bonds.forEach(bond => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td><b>${bond.ticker}</b></td>
+                    <td>${bond.name}</td>
+                    <td>${bond.price_percent.toFixed(2)}%</td>
+                    <td style="color:green;font-weight:bold;">${bond.ytm.toFixed(2)}%</td>
+                    <td><button class="buy-btn" onclick="buyBond('${bond.ticker}', ${bond.price_percent})">Купить</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        async function buyBond(ticker, price) {
+            if (!token) { alert("Нужен вход"); return; }
+            const qty = prompt(`Покупка ${ticker}. Количество (шт):`, "10");
+            if (!qty) return;
+
+            const res = await fetch(`${API_URL}/portfolio/buy?ticker=${ticker}&quantity=${qty}&price=${price}`, {
+                method: "POST",
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+
+            if (res.ok) {
+                const data = await res.json();
+                alert(`Куплено на: ${data.total_cost_rub} ₽`);
+                loadPortfolio();
+            } else {
+                alert("Ошибка покупки");
+            }
+        }
+
+        async function loadPortfolio() {
+            if (!token) return;
+            const res = await fetch(`${API_URL}/portfolio/`, {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (!res.ok) return;
+
+            const data = await res.json();
+            const positions = data.positions || [];
+            const div = document.getElementById("portfolioList");
+
+            if (!positions.length) {
+                div.innerHTML = "<p>Портфель пуст.</p>";
+                return;
+            }
+
+            let html = "<table style='width:100%'><tr><th>Тикер</th><th>Кол-во</th><th>PnL</th><th>Действия</th></tr>";
+            positions.forEach(pos => {
+                const color = pos.pnl_rub >= 0 ? "green" : "red";
+                html += `
+                    <tr>
+                        <td><b>${pos.ticker}</b></td>
+                        <td>${pos.qty} шт.</td>
+                        <td style="color:${color}; font-weight:bold;">${pos.pnl_rub} ₽</td>
+                        <td>
+                            <button class="edit-btn" onclick="editQty('${pos.ticker}', ${pos.qty})">✏️</button>
+                            <button class="del-btn" onclick="deletePos('${pos.ticker}')">🗑️</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            html += "</table>";
+            div.innerHTML = html;
+        }
+
+        async function editQty(ticker, currentQty) {
+            const newQty = prompt(`Новое количество для ${ticker}:`, currentQty);
+            if (newQty === null || newQty == currentQty) return;
+            
+            const qtyInt = parseInt(newQty);
+            if (isNaN(qtyInt) || qtyInt < 0) {
+                alert("Некорректное число"); return;
+            }
+
+            const res = await fetch(`${API_URL}/portfolio/update?ticker=${ticker}&quantity=${qtyInt}`, {
+                method: "PUT",
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) loadPortfolio();
+            else alert("Ошибка обновления");
+        }
+
+        async function deletePos(ticker) {
+            if(!confirm(`Удалить ${ticker} из портфеля?`)) return;
+
+            const res = await fetch(`${API_URL}/portfolio/delete?ticker=${ticker}`, {
+                method: "DELETE",
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) loadPortfolio();
+            else alert("Ошибка удаления");
+        }
+    </script>
+</body>
+</html>

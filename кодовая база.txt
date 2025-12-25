@@ -1,0 +1,28 @@
+BondYieldSystem/
+├── app/
+│   ├── __init__.py          
+│   ├── main.py              
+│   ├── core/
+│   │   ├── __init__.py      
+│   │   ├── config.py      
+│   │   └── security.py     
+│   ├── db/
+│   │   ├── __init__.py    
+│   │   └── mongodb.py      
+│   ├── models/
+│   │   ├── __init__.py    
+│   │   ├── user.py        
+│   │   ├── bond.py        
+│   │   └── portfolio.py   
+│   ├── routers/
+│   │   ├── __init__.py    
+│   │   ├── auth.py        
+│   │   ├── market.py       
+│   │   └── portfolio.py     
+│   └── services/
+│       ├── __init__.py     
+│       ├── market_math.py  
+│       └── trade.py         
+├── frontend/
+│   └── index.html           
+└── requirements.txt
